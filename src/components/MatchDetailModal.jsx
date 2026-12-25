@@ -1,12 +1,9 @@
-import React, { useEffect, useState, useRef } from 'react';
-import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import React, { useState } from 'react';
 import {
   X,
-  ShieldCheck,
   Mail,
   Copy,
   Check,
-  Send,
   CheckCircle2,
   XCircle,
   Lock,
@@ -14,8 +11,8 @@ import {
   MapPin,
   Calendar,
 } from 'lucide-react';
-import { db, handleFirestoreError } from '../firebase.js';
-import { sendMatchMessage, resolveMatch, dismissMatch } from '../api.js';
+import { resolveMatch, dismissMatch } from '../api.js';
+import PrivateChatBox from './PrivateChatBox.jsx';
 
 const BREAKDOWN_LABELS = {
   category: 'Category',
@@ -29,57 +26,13 @@ const BREAKDOWN_LABELS = {
 
 export default function MatchDetailModal({ match, currentUser, onClose }) {
   const isOwner = match.lostOwnerId === currentUser.uid;
-  const myRole = isOwner ? 'owner' : 'finder';
   const partnerName = isOwner ? match.finderName : match.lostOwnerName;
   const partnerEmail = isOwner ? match.finderEmail : match.lostOwnerEmail;
   const partnerRoleLabel = isOwner ? 'Finder' : 'Lost Item Owner';
 
-  const [messages, setMessages] = useState([]);
-  const [msgText, setMsgText] = useState('');
-  const [sending, setSending] = useState(false);
   const [copied, setCopied] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState('');
-  const bottomRef = useRef(null);
-
-  useEffect(() => {
-    const q = query(
-      collection(db, 'matches', match.id, 'messages'),
-      where('participantIds', 'array-contains', currentUser.uid)
-    );
-    const unsub = onSnapshot(
-      q,
-      (snap) => {
-        const list = snap.docs
-          .map((d) => ({ id: d.id, ...d.data() }))
-          .sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''));
-        setMessages(list);
-      },
-      (err) => {
-        handleFirestoreError(err, 'list', `matches/${match.id}/messages`);
-      }
-    );
-    return () => unsub();
-  }, [match.id, currentUser.uid]);
-
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages.length]);
-
-  async function handleSend(e) {
-    e.preventDefault();
-    if (!msgText.trim() || sending) return;
-    setSending(true);
-    setActionError('');
-    try {
-      await sendMatchMessage(match.id, msgText.trim());
-      setMsgText('');
-    } catch (err) {
-      setActionError(err.message || 'Could not send message.');
-    } finally {
-      setSending(false);
-    }
-  }
 
   async function handleResolve() {
     setActionBusy(true);
@@ -249,56 +202,8 @@ export default function MatchDetailModal({ match, currentUser, onClose }) {
             </div>
           )}
 
-          {/* Safety handoff chat */}
-          <div className="chat-box">
-            <div className="chat-header">
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <ShieldCheck size={15} color="#059669" /> Private Handoff Chat (only you 2)
-              </span>
-              <span style={{ fontWeight: 500, color: 'var(--muted)' }}>
-                Meet at Library Desk / Main Gate Security
-              </span>
-            </div>
-            <div className="chat-messages">
-              {messages.length === 0 ? (
-                <div style={{ textAlign: 'center', color: 'var(--muted)', fontSize: '0.84rem', padding: '18px 0' }}>
-                  No messages yet. Say hello and ask/confirm the secret identifying detail before meeting on campus!
-                </div>
-              ) : (
-                messages.map((m) => {
-                  const mine = m.senderId === currentUser.uid;
-                  return (
-                    <div key={m.id} className={`chat-bubble ${mine ? 'mine' : 'theirs'}`}>
-                      <div>{m.text}</div>
-                      <div className="chat-meta">
-                        {mine ? 'You' : `${m.senderName} (${m.senderRole === 'owner' ? 'Owner' : 'Finder'})`} •{' '}
-                        {new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-              <div ref={bottomRef} />
-            </div>
-            {match.status !== 'dismissed' && (
-              <form className="chat-input-row" onSubmit={handleSend}>
-                <input
-                  type="text"
-                  placeholder={
-                    myRole === 'finder'
-                      ? 'Ask the owner to confirm the secret identifying mark & campus meeting spot…'
-                      : 'Share your secret proof & suggest a public campus meeting spot…'
-                  }
-                  value={msgText}
-                  onChange={(e) => setMsgText(e.target.value)}
-                  maxLength={1000}
-                />
-                <button type="submit" className="btn btn-primary btn-sm" disabled={sending || !msgText.trim()}>
-                  <Send size={14} /> Send
-                </button>
-              </form>
-            )}
-          </div>
+          {/* Reusable private handoff chat box */}
+          <PrivateChatBox match={match} currentUser={currentUser} />
 
           {/* Resolution controls */}
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingTop: 12, borderTop: '1px solid var(--border)' }}>

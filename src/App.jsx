@@ -30,6 +30,7 @@ import { isValidVitEmail, extractPrnFromEmail } from '../lib/validation.js';
 import LoginView from './components/LoginView.jsx';
 import ReportForm from './components/ReportForm.jsx';
 import MatchDetailModal from './components/MatchDetailModal.jsx';
+import MessagesView from './components/MessagesView.jsx';
 
 export default function App() {
   const [authReady, setAuthReady] = useState(false);
@@ -52,6 +53,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('dashboard');
   const [reportFilter, setReportFilter] = useState('all');
   const [selectedMatchId, setSelectedMatchId] = useState(null);
+  const [activeChatMatchId, setActiveChatMatchId] = useState(null);
   const [scanningId, setScanningId] = useState(null);
   const [toast, setToast] = useState(null);
 
@@ -497,12 +499,28 @@ export default function App() {
           </button>
           <button
             type="button"
+            className={`tab-btn ${activeTab === 'messages' ? 'active' : ''}`}
+            onClick={() => setActiveTab('messages')}
+          >
+            <MessageSquare size={16} /> Messages {matches.length > 0 ? `(${matches.length})` : ''}
+          </button>
+          <button
+            type="button"
             className={`tab-btn ${activeTab === 'notifications' ? 'active' : ''}`}
             onClick={() => setActiveTab('notifications')}
           >
             <Bell size={16} /> Alerts {unreadCount > 0 ? `(${unreadCount})` : ''}
           </button>
         </nav>
+
+        {activeTab === 'messages' && (
+          <MessagesView
+            matches={matches}
+            currentUser={user}
+            initialMatchId={activeChatMatchId}
+            onOpenMatchDetails={(matchId) => setSelectedMatchId(matchId)}
+          />
+        )}
 
         {activeTab === 'dashboard' && (
           <>
@@ -568,10 +586,20 @@ export default function App() {
                         <div className="card-actions">
                           <button
                             type="button"
+                            className="btn btn-primary btn-sm"
+                            onClick={() => {
+                              setActiveChatMatchId(m.id);
+                              setActiveTab('messages');
+                            }}
+                          >
+                            <MessageSquare size={14} /> Open Chat
+                          </button>
+                          <button
+                            type="button"
                             className="btn btn-emerald btn-sm"
                             onClick={() => setSelectedMatchId(m.id)}
                           >
-                            <MessageSquare size={14} /> Open Private Match &amp; Chat
+                            Match Details
                           </button>
                         </div>
                       </article>

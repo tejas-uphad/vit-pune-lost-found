@@ -1329,3 +1329,227 @@ button {
     padding: 24px 20px;
   }
 }
+
+/* Dedicated Private Messages Inbox */
+.messages-layout {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.conv-list {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+}
+
+.conv-list-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 13px 16px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ink-secondary);
+  background: var(--surface-subtle);
+  border-bottom: 1px solid var(--border);
+}
+
+.conv-items {
+  display: flex;
+  flex-direction: column;
+  max-height: 560px;
+  overflow-y: auto;
+}
+
+.conv-item {
+  text-align: left;
+  width: 100%;
+  padding: 14px 16px;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  border-left: 3px solid transparent;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.conv-item:last-child {
+  border-bottom: none;
+}
+
+.conv-item:hover {
+  background: #f8fbff;
+}
+
+.conv-item.active {
+  background: var(--brand-soft);
+  border-left-color: var(--brand);
+}
+
+.conv-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.conv-item-title {
+  font-weight: 700;
+  font-size: 0.92rem;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conv-score {
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: var(--emerald-dark);
+  background: var(--emerald-soft);
+  border: 1px solid var(--emerald-border);
+  padding: 2px 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.conv-item-sub {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.conv-item-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.conv-chat-pane {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+}
+
+.conv-chat-topbar {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  background: var(--surface);
+}
+
+.conv-chat-pane .chat-box {
+  border: none;
+  border-radius: 0;
+}
+
+.mobile-back-btn {
+  display: none;
+}
+
+.chat-messages-tall {
+  min-height: 320px;
+  max-height: 440px;
+}
+
+.chat-empty {
+  text-align: center;
+  padding: 36px 20px;
+  color: var(--muted);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.chat-empty strong {
+  color: var(--ink);
+  font-size: 0.95rem;
+}
+
+.chat-empty p {
+  margin: 0;
+  max-width: 380px;
+  font-size: 0.84rem;
+}
+
+.chat-date-divider {
+  align-self: center;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  padding: 3px 10px;
+  border-radius: 999px;
+  margin: 4px 0;
+}
+
+.chat-composer-wrap {
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.chat-composer-wrap .chat-input-row {
+  border-top: none;
+}
+
+.quick-replies {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 12px 0;
+}
+
+.quick-reply-chip {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--brand-border);
+  background: #ffffff;
+  color: var(--brand);
+  font-size: 0.76rem;
+  font-weight: 600;
+  transition: background 0.14s ease, transform 0.1s ease;
+}
+
+.quick-reply-chip:hover {
+  background: var(--brand-soft);
+  transform: translateY(-1px);
+}
+
+.chat-hint-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px 8px;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+@media (max-width: 900px) {
+  .messages-layout {
+    grid-template-columns: 1fr;
+  }
+  .messages-layout.mobile-chat-open .conv-list {
+    display: none;
+  }
+  .messages-layout:not(.mobile-chat-open) .conv-chat-pane {
+    display: none;
+  }
+  .mobile-back-btn {
+    display: inline-flex;
+  }
+}
+
