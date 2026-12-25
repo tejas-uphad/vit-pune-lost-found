@@ -131,8 +131,7 @@ export default function ReportForm({ type, onSubmitted }) {
               <>
                 <strong>Report saved — {result.matchesFound} high-confidence match{result.matchesFound > 1 ? 'es' : ''} (&gt;85%) found!</strong>
                 <div style={{ marginTop: 4 }}>
-                  Both you and the matched VIT Pune student have been alerted according to your roles.
-                  {!result.emailConfigured && ' (Email delivery is ready once your sender App Password is configured; the private match alert is live in your dashboard now.)'}
+                  Both you and the matched VIT Pune student have been alerted—open <strong>Messages</strong> or <strong>My Cases</strong> to chat privately and confirm the item.
                 </div>
               </>
             ) : (

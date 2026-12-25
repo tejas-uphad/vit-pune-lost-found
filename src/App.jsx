@@ -59,7 +59,6 @@ export default function App() {
   const [reports, setReports] = useState([]);
   const [matches, setMatches] = useState([]);
   const [notifications, setNotifications] = useState([]);
-  const [emailConfigured, setEmailConfigured] = useState(true);
 
   const [activeTab, setActiveTab] = useState('dashboard');
   const [reportFilter, setReportFilter] = useState('all');
@@ -153,10 +152,9 @@ export default function App() {
       setUser(fbUser);
       setAuthReady(true);
 
-      // Sync student profile on backend (also checks emailConfigured flag)
+      // Sync student profile on backend
       try {
-        const sync = await syncStudentProfile();
-        setEmailConfigured(Boolean(sync.emailConfigured));
+        await syncStudentProfile();
       } catch (err) {
         console.error('Profile sync warning:', err.message);
       }
@@ -731,15 +729,6 @@ export default function App() {
           </div>
           <div className="threshold-pill">AI Match Gate: &gt; 85%</div>
         </div>
-
-        {!emailConfigured && (
-          <div className="alert alert-warn">
-            <Mail size={18} style={{ flexShrink: 0, marginTop: 2 }} />
-            <div>
-              <strong>Email sender not yet connected.</strong> Matches above 85% are still detected and delivered instantly inside your <strong>Alerts</strong> tab and <strong>Matched Cases</strong> below. Once your Gmail App Password is added to the server environment, real role-based emails will go out automatically.
-            </div>
-          </div>
-        )}
 
         {toast && (
           <div

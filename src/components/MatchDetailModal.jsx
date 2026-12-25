@@ -73,9 +73,7 @@ export default function MatchDetailModal({ match, currentUser, onClose }) {
   const emailBadge =
     emailStatusRaw === 'sent'
       ? { label: 'Role-based email sent', cls: 'pill-resolved' }
-      : emailStatusRaw === 'failed'
-        ? { label: 'Email delivery failed (in-portal active)', cls: 'pill-lost' }
-        : { label: 'In-portal alert active (SMTP pending setup)', cls: 'pill-matched' };
+      : { label: 'Private chat & alerts active', cls: 'pill-matched' };
 
   const iConfirmed = isOwner ? match.ownerConfirmed : match.finderConfirmed;
   const partnerConfirmed = isOwner ? match.finderConfirmed : match.ownerConfirmed;
