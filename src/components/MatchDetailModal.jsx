@@ -33,6 +33,7 @@ export default function MatchDetailModal({ match, currentUser, onClose }) {
   const [copied, setCopied] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState('');
+  const [lightboxSrc, setLightboxSrc] = useState(null);
 
   async function handleResolve() {
     setActionBusy(true);
@@ -151,6 +152,17 @@ export default function MatchDetailModal({ match, currentUser, onClose }) {
             <div className="compare-box">
               <span className="pill pill-lost">Lost Report {isOwner ? '(Yours)' : ''}</span>
               <h4>{match.lostSummary?.title}</h4>
+              {match.lostSummary?.photoDataUrl && (
+                <button
+                  type="button"
+                  className="compare-photo-btn"
+                  onClick={() => setLightboxSrc(match.lostSummary.photoDataUrl)}
+                  title="Click to enlarge photo"
+                >
+                  <img src={match.lostSummary.photoDataUrl} alt="Lost item photo" className="compare-photo" />
+                  <span className="compare-photo-hint">Click to enlarge</span>
+                </button>
+              )}
               <p><strong>Category:</strong> {match.lostSummary?.category}</p>
               <p><strong>Brand / Color:</strong> {[match.lostSummary?.brand, match.lostSummary?.color].filter(Boolean).join(' • ')}</p>
               <p style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
@@ -165,6 +177,17 @@ export default function MatchDetailModal({ match, currentUser, onClose }) {
             <div className="compare-box">
               <span className="pill pill-found">Found Report {!isOwner ? '(Yours)' : ''}</span>
               <h4>{match.foundSummary?.title}</h4>
+              {match.foundSummary?.photoDataUrl && (
+                <button
+                  type="button"
+                  className="compare-photo-btn"
+                  onClick={() => setLightboxSrc(match.foundSummary.photoDataUrl)}
+                  title="Click to enlarge photo"
+                >
+                  <img src={match.foundSummary.photoDataUrl} alt="Found item photo" className="compare-photo" />
+                  <span className="compare-photo-hint">Click to enlarge</span>
+                </button>
+              )}
               <p><strong>Category:</strong> {match.foundSummary?.category}</p>
               <p><strong>Brand / Color:</strong> {[match.foundSummary?.brand, match.foundSummary?.color].filter(Boolean).join(' • ')}</p>
               <p style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
@@ -231,6 +254,31 @@ export default function MatchDetailModal({ match, currentUser, onClose }) {
           </div>
         </div>
       </div>
+
+      {lightboxSrc && (
+        <div
+          className="lightbox-overlay"
+          onClick={(e) => {
+            e.stopPropagation();
+            setLightboxSrc(null);
+          }}
+        >
+          <button
+            type="button"
+            className="lightbox-close"
+            onClick={() => setLightboxSrc(null)}
+            aria-label="Close photo preview"
+          >
+            <X size={20} />
+          </button>
+          <img
+            src={lightboxSrc}
+            alt="Full size item confirmation"
+            className="lightbox-img"
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>
+      )}
     </div>
   );
 }

@@ -63,7 +63,7 @@ const db = databaseId && databaseId !== '(default)'
 
 const app = express();
 app.disable('x-powered-by');
-app.use(express.json({ limit: '256kb' }));
+app.use(express.json({ limit: '768kb' }));
 
 // Health check (unauthenticated)
 app.get('/api/health', (_req, res) => {
@@ -127,6 +127,8 @@ function buildPublicSummary(report) {
     eventDate: report.eventDate,
     approxTime: report.approxTime || '',
     description: report.description,
+    // Optional photo is shared ONLY inside a matched (>85%) case between the paired Owner and Finder.
+    photoDataUrl: typeof report.photoDataUrl === 'string' ? report.photoDataUrl : '',
     // uniqueMark is intentionally NOT leaked to the counterpart summary for anti-fake-claim verification!
   };
 }

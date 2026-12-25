@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Search,
   PackageCheck,
@@ -6,9 +6,12 @@ import {
   Sparkles,
   AlertCircle,
   CheckCircle2,
+  Camera,
+  Trash2,
 } from 'lucide-react';
 import { CATEGORIES, CAMPUS_LOCATIONS } from '../../lib/validation.js';
 import { submitReport } from '../api.js';
+import { compressPhotoFile, formatByteSize } from '../imageUtils.js';
 
 function todayIso() {
   return new Date().toISOString().slice(0, 10);
@@ -16,6 +19,7 @@ function todayIso() {
 
 export default function ReportForm({ type, onSubmitted }) {
   const isLost = type === 'lost';
+  const fileInputRef = useRef(null);
   const [form, setForm] = useState({
     category: CATEGORIES[0],
     title: '',
@@ -27,7 +31,9 @@ export default function ReportForm({ type, onSubmitted }) {
     approxTime: '',
     description: '',
     uniqueMark: '',
+    photoDataUrl: '',
   });
+  const [photoProcessing, setPhotoProcessing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState(null);
@@ -36,6 +42,27 @@ export default function ReportForm({ type, onSubmitted }) {
     setForm((prev) => ({ ...prev, [key]: value }));
     if (error) setError('');
   };
+
+  async function handlePhotoChange(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError('');
+    setPhotoProcessing(true);
+    try {
+      const compressed = await compressPhotoFile(file);
+      update('photoDataUrl', compressed);
+    } catch (err) {
+      setError(err.message || 'Could not attach photo.');
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    } finally {
+      setPhotoProcessing(false);
+    }
+  }
+
+  function handleRemovePhoto() {
+    update('photoDataUrl', '');
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  }
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -56,7 +83,9 @@ export default function ReportForm({ type, onSubmitted }) {
         approxTime: '',
         description: '',
         uniqueMark: '',
+        photoDataUrl: '',
       });
+      if (fileInputRef.current) fileInputRef.current.value = '';
       if (onSubmitted) onSubmitted(res);
     } catch (err) {
       setError(err.message || 'Unable to submit report.');
@@ -269,6 +298,54 @@ export default function ReportForm({ type, onSubmitted }) {
               Anti-fake-claim shield: this detail is never shown to the other student in the match summary—only the AI matcher compares it privately.
             </span>
           </div>
+
+          <div className="field full">
+            <label htmlFor={`${type}-photo`}>
+              <Camera size={15} style={{ verticalAlign: '-2px', marginRight: 5 }} />
+              Item Photo (Optional)
+            </label>
+
+            {form.photoDataUrl ? (
+              <div className="photo-preview-card">
+                <img
+                  src={form.photoDataUrl}
+                  alt="Preview of attached item"
+                  className="photo-preview-img"
+                />
+                <div className="photo-preview-info">
+                  <strong>Photo attached</strong>
+                  <span>{formatByteSize(form.photoDataUrl)} • Shared only if matched (&gt;85%)</span>
+                  <button
+                    type="button"
+                    className="btn btn-danger-outline btn-sm"
+                    onClick={handleRemovePhoto}
+                    style={{ marginTop: 8, width: 'fit-content' }}
+                  >
+                    <Trash2 size={13} /> Remove Photo
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <label className="photo-dropzone" htmlFor={`${type}-photo`}>
+                <Camera size={22} color="#1e3a8a" />
+                <strong>
+                  {photoProcessing ? 'Compressing photo…' : 'Click to attach an optional photo'}
+                </strong>
+                <span>
+                  JPG, PNG, or WebP • Automatically resized for fast upload. Only you—and your matched partner if AI matches above 85%—can see it.
+                </span>
+              </label>
+            )}
+            <input
+              ref={fileInputRef}
+              id={`${type}-photo`}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={handlePhotoChange}
+              disabled={photoProcessing || submitting}
+              style={{ display: 'none' }}
+            />
+          </div>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginTop: 22 }}>
@@ -277,7 +354,7 @@ export default function ReportForm({ type, onSubmitted }) {
           </div>
           <button
             type="submit"
-            disabled={submitting}
+            disabled={submitting || photoProcessing}
             className={`btn ${isLost ? 'btn-amber' : 'btn-emerald'}`}
           >
             {submitting ? (

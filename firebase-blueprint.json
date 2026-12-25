@@ -44,6 +44,7 @@
         "approxTime": { "type": "string", "description": "Approximate time window", "maxLength": 40 },
         "description": { "type": "string", "description": "Detailed description", "maxLength": 1200 },
         "uniqueMark": { "type": "string", "description": "Private identifying clue used for AI anti-fake-claim verification", "maxLength": 400 },
+        "photoDataUrl": { "type": "string", "description": "Optional compressed JPG/PNG/WebP data URL shared only with matched partner (>85%)", "maxLength": 350000 },
         "status": { "type": "string", "description": "open, matched, or resolved", "pattern": "^(open|matched|resolved)$" },
         "matchedCount": { "type": "number", "description": "Number of active >85% matches" },
         "createdAt": { "type": "string", "description": "ISO timestamp" },

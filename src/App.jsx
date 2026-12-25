@@ -1010,6 +1010,14 @@ export default function App() {
                         </p>
                       </div>
 
+                      {r.photoDataUrl && (
+                        <img
+                          src={r.photoDataUrl}
+                          alt={`Attached photo for ${r.title}`}
+                          className="report-photo-thumb"
+                        />
+                      )}
+
                       <div className="meta-row">
                         <span><strong>Category:</strong> {r.category}</span>
                         <span><strong>Color:</strong> {r.color}</span>
