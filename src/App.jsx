@@ -1,0 +1,777 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
+import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import {
+  ShieldCheck,
+  Bell,
+  LogOut,
+  Search,
+  PackageCheck,
+  Sparkles,
+  FileText,
+  Lock,
+  MapPin,
+  Calendar,
+  Trash2,
+  RefreshCw,
+  CheckCircle2,
+  EyeOff,
+  Mail,
+  MessageSquare,
+} from 'lucide-react';
+import { auth, db, googleProvider, handleFirestoreError } from './firebase.js';
+import {
+  syncStudentProfile,
+  scanReportMatches,
+  deleteReport,
+  markNotificationRead,
+} from './api.js';
+import { isValidVitEmail, extractPrnFromEmail } from '../lib/validation.js';
+import LoginView from './components/LoginView.jsx';
+import ReportForm from './components/ReportForm.jsx';
+import MatchDetailModal from './components/MatchDetailModal.jsx';
+
+export default function App() {
+  const [authReady, setAuthReady] = useState(false);
+  const [user, setUser] = useState(null);
+  const [signingIn, setSigningIn] = useState(false);
+  const [authError, setAuthError] = useState('');
+  const [showOpenExternal, setShowOpenExternal] = useState(() => {
+    try {
+      return window.self !== window.top;
+    } catch {
+      return true;
+    }
+  });
+
+  const [reports, setReports] = useState([]);
+  const [matches, setMatches] = useState([]);
+  const [notifications, setNotifications] = useState([]);
+  const [emailConfigured, setEmailConfigured] = useState(true);
+
+  const [activeTab, setActiveTab] = useState('dashboard');
+  const [reportFilter, setReportFilter] = useState('all');
+  const [selectedMatchId, setSelectedMatchId] = useState(null);
+  const [scanningId, setScanningId] = useState(null);
+  const [toast, setToast] = useState(null);
+
+  // Redirect 127.0.0.1 to localhost so Firebase Google Auth works cleanly
+  useEffect(() => {
+    try {
+      const standaloneUrl = new URL(window.location.href);
+      if (standaloneUrl.hostname === '127.0.0.1') {
+        standaloneUrl.hostname = 'localhost';
+        window.location.replace(standaloneUrl.toString());
+      }
+    } catch {
+      // Ignore URL parse issues
+    }
+  }, []);
+
+  // Auth listener & strictly scoped Firestore real-time listeners
+  useEffect(() => {
+    let unsubReports = null;
+    let unsubLostMatches = null;
+    let unsubFoundMatches = null;
+    let unsubNotifs = null;
+
+    const cleanupData = () => {
+      unsubReports?.();
+      unsubLostMatches?.();
+      unsubFoundMatches?.();
+      unsubNotifs?.();
+      unsubReports = null;
+      unsubLostMatches = null;
+      unsubFoundMatches = null;
+      unsubNotifs = null;
+      setReports([]);
+      setMatches([]);
+      setNotifications([]);
+    };
+
+    const unsubAuth = onAuthStateChanged(auth, async (fbUser) => {
+      cleanupData();
+      if (!fbUser) {
+        setUser(null);
+        setAuthReady(true);
+        return;
+      }
+
+      if (!fbUser.email || !fbUser.emailVerified || !isValidVitEmail(fbUser.email)) {
+        const rejectedEmail = fbUser.email || 'this account';
+        await signOut(auth);
+        setAuthError(
+          `Access denied for ${rejectedEmail}. Please sign in with a verified VIT Pune email matching firstname.prn@vit.edu.`
+        );
+        setUser(null);
+        setAuthReady(true);
+        return;
+      }
+
+      setAuthError('');
+      setUser(fbUser);
+      setAuthReady(true);
+
+      // Sync student profile on backend (also checks emailConfigured flag)
+      try {
+        const sync = await syncStudentProfile();
+        setEmailConfigured(Boolean(sync.emailConfigured));
+      } catch (err) {
+        console.error('Profile sync warning:', err.message);
+      }
+
+      // 1. Only this student's own private reports
+      const reportsQ = query(
+        collection(db, 'reports'),
+        where('ownerId', '==', fbUser.uid)
+      );
+      unsubReports = onSnapshot(
+        reportsQ,
+        (snap) => {
+          const rows = snap.docs
+            .map((d) => ({ id: d.id, ...d.data() }))
+            .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+          setReports(rows);
+        },
+        (err) => handleFirestoreError(err, 'list', 'reports')
+      );
+
+      // 2. Only matches where this student is the lost owner OR finder, strictly >85%, and not dismissed
+      let lostMatchesMap = new Map();
+      let foundMatchesMap = new Map();
+      const publishMatches = () => {
+        const merged = new Map([...lostMatchesMap, ...foundMatchesMap]);
+        const rows = Array.from(merged.values()).sort((a, b) =>
+          (b.createdAt || '').localeCompare(a.createdAt || '')
+        );
+        setMatches(rows);
+      };
+
+      const lostMatchesQ = query(
+        collection(db, 'matches'),
+        where('lostOwnerId', '==', fbUser.uid),
+        where('score', '>', 85),
+        where('status', 'in', ['active', 'resolved'])
+      );
+      unsubLostMatches = onSnapshot(
+        lostMatchesQ,
+        (snap) => {
+          lostMatchesMap = new Map(snap.docs.map((d) => [d.id, { id: d.id, ...d.data() }]));
+          publishMatches();
+        },
+        (err) => handleFirestoreError(err, 'list', 'matches')
+      );
+
+      const foundMatchesQ = query(
+        collection(db, 'matches'),
+        where('finderId', '==', fbUser.uid),
+        where('score', '>', 85),
+        where('status', 'in', ['active', 'resolved'])
+      );
+      unsubFoundMatches = onSnapshot(
+        foundMatchesQ,
+        (snap) => {
+          foundMatchesMap = new Map(snap.docs.map((d) => [d.id, { id: d.id, ...d.data() }]));
+          publishMatches();
+        },
+        (err) => handleFirestoreError(err, 'list', 'matches')
+      );
+
+      // 3. Only this student's private role-based notifications
+      const notifsQ = query(
+        collection(db, 'notifications'),
+        where('recipientId', '==', fbUser.uid)
+      );
+      unsubNotifs = onSnapshot(
+        notifsQ,
+        (snap) => {
+          const rows = snap.docs
+            .map((d) => ({ id: d.id, ...d.data() }))
+            .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+          setNotifications(rows);
+        },
+        (err) => handleFirestoreError(err, 'list', 'notifications')
+      );
+    });
+
+    return () => {
+      cleanupData();
+      unsubAuth();
+    };
+  }, []);
+
+  // Support deep link from email (#match-<id>)
+  useEffect(() => {
+    const hash = window.location.hash || '';
+    if (hash.startsWith('#match-') && matches.length > 0) {
+      const targetId = hash.slice(7);
+      if (matches.some((m) => m.id === targetId)) {
+        setSelectedMatchId(targetId);
+      }
+    }
+  }, [matches]);
+
+  function showToast(message, type = 'info') {
+    setToast({ message, type });
+    setTimeout(() => setToast(null), 4200);
+  }
+
+  async function handleSignIn() {
+    setSigningIn(true);
+    setAuthError('');
+    try {
+      const standaloneUrl = new URL(window.location.href);
+      if (standaloneUrl.hostname === '127.0.0.1') {
+        standaloneUrl.hostname = 'localhost';
+        window.location.replace(standaloneUrl.toString());
+        return;
+      }
+      const cred = await signInWithPopup(auth, googleProvider);
+      if (!cred.user?.emailVerified || !isValidVitEmail(cred.user?.email || '')) {
+        const badEmail = cred.user?.email || 'that account';
+        await signOut(auth);
+        setAuthError(
+          `Access restricted to verified VIT Pune student emails matching firstname.prn@vit.edu. (${badEmail} is not allowed.)`
+        );
+      }
+    } catch (err) {
+      const code = err?.code || '';
+      if (
+        code === 'auth/popup-blocked' ||
+        code === 'auth/popup-closed-by-user' ||
+        code === 'auth/cancelled-popup-request' ||
+        code === 'auth/unauthorized-domain'
+      ) {
+        setShowOpenExternal(true);
+        setAuthError(
+          code === 'auth/unauthorized-domain'
+            ? 'This preview domain is not yet authorized for sign-in. Open the site in a new browser tab or wait a minute and retry.'
+            : 'The sign-in popup was blocked or closed. Please allow popups or open this website in a browser tab.'
+        );
+      } else {
+        setAuthError(err?.message || 'Sign-in failed. Please try again.');
+      }
+    } finally {
+      setSigningIn(false);
+    }
+  }
+
+  async function handleSignOut() {
+    setSelectedMatchId(null);
+    await signOut(auth);
+    setActiveTab('dashboard');
+  }
+
+  async function handleScan(reportId) {
+    setScanningId(reportId);
+    try {
+      const res = await scanReportMatches(reportId);
+      if (res.matchesFound > 0) {
+        showToast(`Found ${res.matchesFound} new match${res.matchesFound > 1 ? 'es' : ''} above 85%! Both students were alerted.`, 'success');
+      } else {
+        showToast('Scan complete — no opposite report scored above 85% yet.', 'info');
+      }
+    } catch (err) {
+      showToast(err.message || 'Scan failed.', 'error');
+    } finally {
+      setScanningId(null);
+    }
+  }
+
+  async function handleDelete(reportId) {
+    if (!window.confirm('Delete this private report permanently?')) return;
+    try {
+      await deleteReport(reportId);
+      showToast('Report deleted.', 'info');
+    } catch (err) {
+      showToast(err.message || 'Could not delete report.', 'error');
+    }
+  }
+
+  async function handleOpenNotif(notif) {
+    if (!notif.read) {
+      markNotificationRead(notif.id).catch(() => {});
+    }
+    setSelectedMatchId(notif.matchId);
+    setActiveTab('dashboard');
+  }
+
+  const unreadCount = useMemo(
+    () => notifications.filter((n) => !n.read).length,
+    [notifications]
+  );
+
+  const activeReportsCount = useMemo(
+    () => reports.filter((r) => r.status !== 'resolved').length,
+    [reports]
+  );
+
+  const resolvedCount = useMemo(
+    () => matches.filter((m) => m.status === 'resolved').length,
+    [matches]
+  );
+
+  const filteredReports = useMemo(() => {
+    if (reportFilter === 'all') return reports;
+    if (reportFilter === 'lost' || reportFilter === 'found') {
+      return reports.filter((r) => r.type === reportFilter);
+    }
+    return reports.filter((r) => r.status === reportFilter);
+  }, [reports, reportFilter]);
+
+  const selectedMatch = useMemo(
+    () => matches.find((m) => m.id === selectedMatchId) || null,
+    [matches, selectedMatchId]
+  );
+
+  if (!authReady) {
+    return (
+      <div className="boot-screen">
+        <div className="spinner" />
+        <div>Loading VIT Find…</div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <LoginView
+        onSignIn={handleSignIn}
+        signingIn={signingIn}
+        errorMessage={authError}
+        showOpenExternal={showOpenExternal}
+      />
+    );
+  }
+
+  const prn = extractPrnFromEmail(user.email);
+  const initials = (user.displayName || user.email || 'V')
+    .split(' ')
+    .map((p) => p[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+
+  return (
+    <div className="app-shell">
+      <header className="topbar">
+        <div className="topbar-inner">
+          <div className="brand-mark">
+            <div className="brand-icon">
+              <ShieldCheck size={20} />
+            </div>
+            <div>
+              <div className="brand-name">VIT Find</div>
+              <div className="brand-sub">VIT Pune • Private Lost &amp; Found</div>
+            </div>
+          </div>
+
+          <div className="user-cluster">
+            <div className="student-chip">
+              <div className="student-avatar">
+                {user.photoURL ? <img src={user.photoURL} alt="" /> : initials}
+              </div>
+              <div className="student-meta">
+                <strong>{user.displayName || 'VIT Student'}</strong>
+                <span>{user.email} {prn ? `• PRN ${prn}` : ''}</span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => setActiveTab('notifications')}
+              aria-label="Notifications"
+            >
+              <Bell size={18} />
+              {unreadCount > 0 && <span className="badge-dot">{unreadCount}</span>}
+            </button>
+
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={handleSignOut}
+              title="Sign out"
+              aria-label="Sign out"
+            >
+              <LogOut size={18} />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="container">
+        {/* Privacy Guarantee Strip */}
+        <div className="privacy-strip">
+          <div className="privacy-strip-left">
+            <div className="privacy-strip-icon">
+              <EyeOff size={20} />
+            </div>
+            <div>
+              <h2>Zero Public Feed — Anti-Fake-Claim Mode Active</h2>
+              <p>
+                Nobody else on campus can browse your reports. Only when AI matches a Lost and Found report strictly above 85% are the two verified students alerted.
+              </p>
+            </div>
+          </div>
+          <div className="threshold-pill">AI Match Gate: &gt; 85%</div>
+        </div>
+
+        {!emailConfigured && (
+          <div className="alert alert-warn">
+            <Mail size={18} style={{ flexShrink: 0, marginTop: 2 }} />
+            <div>
+              <strong>Email sender not yet connected.</strong> Matches above 85% are still detected and delivered instantly inside your <strong>Alerts</strong> tab and <strong>Matched Cases</strong> below. Once your Gmail App Password is added to the server environment, real role-based emails will go out automatically.
+            </div>
+          </div>
+        )}
+
+        {toast && (
+          <div className={`alert ${toast.type === 'error' ? 'alert-error' : toast.type === 'success' ? 'alert-success' : 'alert-info'}`}>
+            <div>{toast.message}</div>
+          </div>
+        )}
+
+        {/* Private KPI Cards */}
+        <section className="stats-grid">
+          <div className="stat-card">
+            <div>
+              <div className="stat-label">My Open Reports</div>
+              <div className="stat-value">{activeReportsCount}</div>
+            </div>
+            <div className="stat-icon stat-amber">
+              <FileText size={20} />
+            </div>
+          </div>
+          <div className="stat-card">
+            <div>
+              <div className="stat-label">Matches (&gt; 85%)</div>
+              <div className="stat-value">{matches.length}</div>
+            </div>
+            <div className="stat-icon stat-blue">
+              <Sparkles size={20} />
+            </div>
+          </div>
+          <div className="stat-card">
+            <div>
+              <div className="stat-label">Unread Alerts</div>
+              <div className="stat-value">{unreadCount}</div>
+            </div>
+            <div className="stat-icon stat-slate">
+              <Bell size={20} />
+            </div>
+          </div>
+          <div className="stat-card">
+            <div>
+              <div className="stat-label">Returned Items</div>
+              <div className="stat-value">{resolvedCount}</div>
+            </div>
+            <div className="stat-icon stat-emerald">
+              <CheckCircle2 size={20} />
+            </div>
+          </div>
+        </section>
+
+        {/* Primary Tabs */}
+        <nav className="tabs-bar" aria-label="Primary">
+          <button
+            type="button"
+            className={`tab-btn ${activeTab === 'dashboard' ? 'active' : ''}`}
+            onClick={() => setActiveTab('dashboard')}
+          >
+            <ShieldCheck size={16} /> My Cases
+          </button>
+          <button
+            type="button"
+            className={`tab-btn ${activeTab === 'lost' ? 'active-lost' : ''}`}
+            onClick={() => setActiveTab('lost')}
+          >
+            <Search size={16} /> Report Lost
+          </button>
+          <button
+            type="button"
+            className={`tab-btn ${activeTab === 'found' ? 'active-found' : ''}`}
+            onClick={() => setActiveTab('found')}
+          >
+            <PackageCheck size={16} /> Report Found
+          </button>
+          <button
+            type="button"
+            className={`tab-btn ${activeTab === 'notifications' ? 'active' : ''}`}
+            onClick={() => setActiveTab('notifications')}
+          >
+            <Bell size={16} /> Alerts {unreadCount > 0 ? `(${unreadCount})` : ''}
+          </button>
+        </nav>
+
+        {activeTab === 'dashboard' && (
+          <>
+            {/* Private Matches Section */}
+            <section className="section-block">
+              <div className="section-header">
+                <h3>
+                  <Sparkles size={18} color="#059669" /> Private Matches (&gt; 85%)
+                </h3>
+                <span className="pill pill-private">
+                  <Lock size={11} /> Only paired students can view
+                </span>
+              </div>
+
+              {matches.length === 0 ? (
+                <div className="empty-state">
+                  <ShieldCheck size={30} color="#94a3b8" />
+                  <h4>No matches above 85% yet</h4>
+                  <p>
+                    Whenever a lost report and a found report match with strictly more than 85% AI confidence, both students automatically receive role-based emails and unlock a private contact thread here.
+                  </p>
+                  <div style={{ display: 'flex', justifyContent: 'center', gap: 10, flexWrap: 'wrap' }}>
+                    <button type="button" className="btn btn-amber btn-sm" onClick={() => setActiveTab('lost')}>
+                      <Search size={14} /> Report Lost Item
+                    </button>
+                    <button type="button" className="btn btn-emerald btn-sm" onClick={() => setActiveTab('found')}>
+                      <PackageCheck size={14} /> Report Found Item
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="cards-grid">
+                  {matches.map((m) => {
+                    const isOwner = m.lostOwnerId === user.uid;
+                    const partnerName = isOwner ? m.finderName : m.lostOwnerName;
+                    const partnerEmail = isOwner ? m.finderEmail : m.lostOwnerEmail;
+                    const title = isOwner ? m.lostSummary?.title : m.foundSummary?.title;
+                    return (
+                      <article key={m.id} className={`match-card ${m.status === 'resolved' ? 'resolved' : ''}`}>
+                        <div className="match-top">
+                          <div>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6 }}>
+                              <span className={`pill ${isOwner ? 'pill-lost' : 'pill-found'}`}>
+                                Your Role: {isOwner ? 'Owner' : 'Finder'}
+                              </span>
+                              <span className={`pill ${m.status === 'resolved' ? 'pill-resolved' : 'pill-matched'}`}>
+                                {m.status === 'resolved' ? 'Returned' : 'Active Match'}
+                              </span>
+                            </div>
+                            <h4 style={{ fontSize: '1.05rem', fontWeight: 700 }}>{title}</h4>
+                          </div>
+                          <div className="score-badge">{m.score}%</div>
+                        </div>
+
+                        <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--ink-secondary)' }}>
+                          {m.matchReason}
+                        </p>
+
+                        <div className="meta-row">
+                          <span><Mail size={13} /> {partnerName} ({partnerEmail})</span>
+                        </div>
+
+                        <div className="card-actions">
+                          <button
+                            type="button"
+                            className="btn btn-emerald btn-sm"
+                            onClick={() => setSelectedMatchId(m.id)}
+                          >
+                            <MessageSquare size={14} /> Open Private Match &amp; Chat
+                          </button>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+
+            {/* My Private Reports Section */}
+            <section className="section-block">
+              <div className="section-header" style={{ flexWrap: 'wrap' }}>
+                <h3>
+                  <FileText size={18} color="#1e3a8a" /> My Private Reports
+                </h3>
+                <div className="filter-pills">
+                  {['all', 'lost', 'found', 'open', 'matched', 'resolved'].map((f) => (
+                    <button
+                      key={f}
+                      type="button"
+                      className={`filter-pill ${reportFilter === f ? 'active' : ''}`}
+                      onClick={() => setReportFilter(f)}
+                    >
+                      {f.charAt(0).toUpperCase() + f.slice(1)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {filteredReports.length === 0 ? (
+                <div className="empty-state">
+                  <FileText size={30} color="#94a3b8" />
+                  <h4>{reports.length === 0 ? 'You have not submitted any reports yet' : 'No reports match this filter'}</h4>
+                  <p>
+                    {reports.length === 0
+                      ? 'Submit a lost or found item report privately. Other students can never view your report directly.'
+                      : 'Switch filters above to see your other private reports.'}
+                  </p>
+                </div>
+              ) : (
+                <div className="cards-grid">
+                  {filteredReports.map((r) => (
+                    <article key={r.id} className="report-card">
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                          <span className={`pill ${r.type === 'lost' ? 'pill-lost' : 'pill-found'}`}>
+                            {r.type}
+                          </span>
+                          <span className={`pill pill-${r.status}`}>
+                            {r.status}
+                          </span>
+                        </div>
+                        <span className="pill pill-private">
+                          <Lock size={11} /> Private
+                        </span>
+                      </div>
+
+                      <div>
+                        <h4 style={{ fontSize: '1.03rem', fontWeight: 700, marginBottom: 4 }}>{r.title}</h4>
+                        <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--ink-secondary)' }}>
+                          {r.description}
+                        </p>
+                      </div>
+
+                      <div className="meta-row">
+                        <span><strong>Category:</strong> {r.category}</span>
+                        <span><strong>Color:</strong> {r.color}</span>
+                        {r.brand && <span><strong>Brand:</strong> {r.brand}</span>}
+                      </div>
+
+                      <div className="meta-row">
+                        <span><MapPin size={13} /> {r.campusLocation}</span>
+                        <span><Calendar size={13} /> {r.eventDate}</span>
+                      </div>
+
+                      <div className="secret-preview">
+                        <strong>Private mark (visible only to you):</strong> {r.uniqueMark}
+                      </div>
+
+                      <div className="card-actions">
+                        {r.status !== 'resolved' && (
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            onClick={() => handleScan(r.id)}
+                            disabled={scanningId === r.id}
+                          >
+                            <RefreshCw size={14} className={scanningId === r.id ? 'spin' : ''} />
+                            {scanningId === r.id ? 'Scanning…' : 'Re-Scan Matches'}
+                          </button>
+                        )}
+                        {r.status !== 'matched' && (
+                          <button
+                            type="button"
+                            className="btn btn-danger-outline btn-sm"
+                            onClick={() => handleDelete(r.id)}
+                          >
+                            <Trash2 size={14} /> Delete
+                          </button>
+                        )}
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </section>
+          </>
+        )}
+
+        {activeTab === 'lost' && (
+          <ReportForm
+            type="lost"
+            onSubmitted={(res) => {
+              if (res.matchesFound > 0) {
+                setSelectedMatchId(res.matches[0].id);
+                setActiveTab('dashboard');
+              }
+            }}
+          />
+        )}
+
+        {activeTab === 'found' && (
+          <ReportForm
+            type="found"
+            onSubmitted={(res) => {
+              if (res.matchesFound > 0) {
+                setSelectedMatchId(res.matches[0].id);
+                setActiveTab('dashboard');
+              }
+            }}
+          />
+        )}
+
+        {activeTab === 'notifications' && (
+          <section className="section-block">
+            <div className="section-header">
+              <h3>
+                <Bell size={18} color="#1e3a8a" /> My Role-Based Alerts
+              </h3>
+            </div>
+            {notifications.length === 0 ? (
+              <div className="empty-state">
+                <Bell size={30} color="#94a3b8" />
+                <h4>No match alerts yet</h4>
+                <p>
+                  You'll receive private role-based alerts here (and by email) whenever an item matches strictly above 85%.
+                </p>
+              </div>
+            ) : (
+              <div className="notif-list">
+                {notifications.map((n) => (
+                  <div key={n.id} className={`notif-card ${!n.read ? 'unread' : ''}`}>
+                    <div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6 }}>
+                        <span className={`pill ${n.role === 'owner' ? 'pill-lost' : 'pill-found'}`}>
+                          Role: {n.role === 'owner' ? 'Owner' : 'Finder'}
+                        </span>
+                        <span className="pill pill-matched">{n.score}% Match</span>
+                        {n.emailStatus === 'sent' && (
+                          <span className="pill pill-resolved">Email Sent</span>
+                        )}
+                      </div>
+                      <h4 style={{ fontSize: '0.98rem', fontWeight: 700, marginBottom: 4 }}>{n.title}</h4>
+                      <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--ink-secondary)' }}>{n.body}</p>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--muted)', marginTop: 6 }}>
+                        {new Date(n.createdAt).toLocaleString()}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => handleOpenNotif(n)}
+                      style={{ flexShrink: 0 }}
+                    >
+                      Open Case
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+      </main>
+
+      <footer className="footer">
+        VIT Find • Private Campus Lost &amp; Found Portal for VIT Pune Students • Anti-fake-claim AI matching (&gt;85% threshold)
+      </footer>
+
+      {selectedMatch && (
+        <MatchDetailModal
+          match={selectedMatch}
+          currentUser={user}
+          onClose={() => {
+            setSelectedMatchId(null);
+            if (window.location.hash.startsWith('#match-')) {
+              window.history.replaceState(null, '', window.location.pathname);
+            }
+          }}
+        />
+      )}
+    </div>
+  );
+}

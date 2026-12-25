@@ -1,0 +1,11 @@
+{
+  "apiKey": "AIzaSyCVoCWF3fcFs4qFftnFPeVcAGEEhDL-Gt8",
+  "appId": "1:456148252837:web:2c0bb10b3ab769f89c354c",
+  "authDomain": "symmetric-unison-rtpdm.firebaseapp.com",
+  "messagingSenderId": "456148252837",
+  "projectId": "symmetric-unison-rtpdm",
+  "projectNumber": "456148252837",
+  "storageBucket": "symmetric-unison-rtpdm.firebasestorage.app",
+  "version": "2",
+  "firestoreDatabaseId": "vit-find-db"
+}

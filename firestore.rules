@@ -1,0 +1,103 @@
+rules_version = '2';
+
+// Assumed Data Model (VIT Pune Lost & Found - Zero Public Feed)
+// All writes are performed exclusively by the authenticated backend server (Admin SDK)
+// after Firebase ID token verification, firstname.prn@vit.edu validation, and AI matching (> 85%).
+//
+// Collection /users/{userId}
+//   fields: uid (string), email (firstname.prn@vit.edu, <=120), displayName (string),
+//           prn (string), photoURL (string), createdAt (string), lastLoginAt (string)
+// Collection /reports/{reportId}
+//   fields: ownerId (string), ownerName (string), ownerEmail (string), type ('lost'|'found'),
+//           category (string), title (string), brand (string), color (string),
+//           campusLocation (string), locationDetail (string), eventDate (string),
+//           approxTime (string), description (string), uniqueMark (string, hidden from peers),
+//           status ('open'|'matched'|'resolved'), matchedCount (number), createdAt, updatedAt
+// Collection /matches/{matchId}
+//   fields: id, lostReportId, foundReportId, lostOwnerId, lostOwnerName, lostOwnerEmail,
+//           finderId, finderName, finderEmail, participantIds (list of 2 UIDs),
+//           score (number, strictly > 85), matchEngine, matchReason, breakdown (map),
+//           lostSummary (map, no uniqueMark), foundSummary (map, no uniqueMark),
+//           emailStatus (map), status ('active'|'resolved'|'dismissed'), dismissedBy (optional),
+//           ownerConfirmed (bool), finderConfirmed (bool), createdAt, updatedAt
+// Collection /matches/{matchId}/messages/{messageId}
+//   fields: senderId, senderName, senderRole ('owner'|'finder'), text,
+//           participantIds (list of 2 UIDs), createdAt
+// Collection /notifications/{notificationId}
+//   fields: recipientId, matchId, role ('owner'|'finder'), title, body,
+//           score (number), read (bool), emailStatus, createdAt
+//
+// Access Matrix
+//   /users/{userId}                   -> get: owner VIT student only; list/write: denied
+//   /reports/{reportId}               -> get/list: ownerId == auth.uid (VIT student); write: server only
+//   /matches/{matchId}                -> get/list: lostOwnerId or finderId (VIT student), score > 85, status in ['active','resolved']; write: server only
+//   /matches/{matchId}/messages/{id}  -> get/list: verified parent match participant, score > 85, status in ['active','resolved']; write: server only
+//   /notifications/{notificationId}   -> get/list: recipientId == auth.uid (VIT student); write: server only
+//   /{document=**}                    -> denied
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isVitStudent() {
+      return isAuthenticated()
+        && request.auth.token.get('email_verified', false) == true
+        && request.auth.token.get('email', '') is string
+        && request.auth.token.get('email', '').size() <= 120
+        && request.auth.token.get('email', '').matches('^[a-zA-Z]+[.][a-zA-Z0-9]+@vit[.]edu$');
+    }
+
+    function isSelf(userId) {
+      return isVitStudent() && request.auth.uid == userId;
+    }
+
+    function canAccessMatchDoc(matchData) {
+      return isVitStudent()
+        && (matchData.get('lostOwnerId', '') == request.auth.uid || matchData.get('finderId', '') == request.auth.uid)
+        && request.auth.uid in matchData.get('participantIds', [])
+        && matchData.get('score', 0) is number
+        && matchData.get('score', 0) > 85
+        && matchData.get('status', '') in ['active', 'resolved'];
+    }
+
+    match /users/{userId} {
+      allow get: if isSelf(userId);
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+
+    match /reports/{reportId} {
+      allow get, list: if isVitStudent() && resource.data.ownerId == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
+    match /matches/{matchId} {
+      allow get: if canAccessMatchDoc(resource.data);
+      allow list: if isVitStudent()
+        && (resource.data.lostOwnerId == request.auth.uid || resource.data.finderId == request.auth.uid)
+        && resource.data.score is number
+        && resource.data.score > 85
+        && resource.data.status in ['active', 'resolved'];
+      allow create, update, delete: if false;
+
+      match /messages/{messageId} {
+        allow get, list: if isVitStudent()
+          && request.auth.uid in resource.data.participantIds
+          && exists(/databases/$(database)/documents/matches/$(matchId))
+          && canAccessMatchDoc(get(/databases/$(database)/documents/matches/$(matchId)).data);
+        allow create, update, delete: if false;
+      }
+    }
+
+    match /notifications/{notificationId} {
+      allow get, list: if isVitStudent() && resource.data.recipientId == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

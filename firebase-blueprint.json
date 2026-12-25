@@ -1,0 +1,139 @@
+{
+  "entities": {
+    "User": {
+      "title": "VIT Pune Student Profile",
+      "description": "Authenticated student account restricted to firstname.prn@vit.edu.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID", "maxLength": 128 },
+        "email": {
+          "type": "string",
+          "description": "Verified VIT Pune email (firstname.prn@vit.edu)",
+          "maxLength": 120,
+          "pattern": "^[a-zA-Z]+[.][a-zA-Z0-9]+@vit[.]edu$"
+        },
+        "displayName": { "type": "string", "description": "Student display name", "maxLength": 120 },
+        "prn": { "type": "string", "description": "Extracted PRN segment from email", "maxLength": 40 },
+        "photoURL": { "type": "string", "description": "Optional Google profile photo URL", "maxLength": 500 },
+        "createdAt": { "type": "string", "description": "ISO timestamp" },
+        "lastLoginAt": { "type": "string", "description": "ISO timestamp" }
+      },
+      "required": ["uid", "email", "displayName", "prn", "createdAt", "lastLoginAt"]
+    },
+    "Report": {
+      "title": "Private Lost or Found Report",
+      "description": "Submitted privately by one student; never visible in any public feed.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "Firebase Auth UID of reporter", "maxLength": 128 },
+        "ownerName": { "type": "string", "description": "Display name of reporter", "maxLength": 120 },
+        "ownerEmail": {
+          "type": "string",
+          "description": "Verified VIT Pune email of reporter",
+          "maxLength": 120,
+          "pattern": "^[a-zA-Z]+[.][a-zA-Z0-9]+@vit[.]edu$"
+        },
+        "type": { "type": "string", "description": "lost or found", "pattern": "^(lost|found)$" },
+        "category": { "type": "string", "description": "Item category", "maxLength": 60 },
+        "title": { "type": "string", "description": "Short item title", "maxLength": 100 },
+        "brand": { "type": "string", "description": "Brand or model", "maxLength": 60 },
+        "color": { "type": "string", "description": "Primary color", "maxLength": 40 },
+        "campusLocation": { "type": "string", "description": "VIT Pune campus area", "maxLength": 100 },
+        "locationDetail": { "type": "string", "description": "Specific room/floor/spot", "maxLength": 160 },
+        "eventDate": { "type": "string", "description": "Date lost or found (YYYY-MM-DD)", "maxLength": 20 },
+        "approxTime": { "type": "string", "description": "Approximate time window", "maxLength": 40 },
+        "description": { "type": "string", "description": "Detailed description", "maxLength": 1200 },
+        "uniqueMark": { "type": "string", "description": "Private identifying clue used for AI anti-fake-claim verification", "maxLength": 400 },
+        "status": { "type": "string", "description": "open, matched, or resolved", "pattern": "^(open|matched|resolved)$" },
+        "matchedCount": { "type": "number", "description": "Number of active >85% matches" },
+        "createdAt": { "type": "string", "description": "ISO timestamp" },
+        "updatedAt": { "type": "string", "description": "ISO timestamp" }
+      },
+      "required": ["ownerId", "ownerName", "ownerEmail", "type", "category", "title", "color", "campusLocation", "eventDate", "description", "uniqueMark", "status", "matchedCount", "createdAt", "updatedAt"]
+    },
+    "Match": {
+      "title": "Private High-Confidence Match (>85%)",
+      "description": "Created exclusively by the server when a lost and found report match strictly above 85%.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "lostReportId": { "type": "string", "maxLength": 128 },
+        "foundReportId": { "type": "string", "maxLength": 128 },
+        "lostOwnerId": { "type": "string", "maxLength": 128 },
+        "lostOwnerName": { "type": "string", "maxLength": 120 },
+        "lostOwnerEmail": { "type": "string", "maxLength": 120 },
+        "finderId": { "type": "string", "maxLength": 128 },
+        "finderName": { "type": "string", "maxLength": 120 },
+        "finderEmail": { "type": "string", "maxLength": 120 },
+        "participantIds": { "type": "array", "description": "Contains [lostOwnerId, finderId]" },
+        "score": { "type": "number", "description": "AI match percentage (strictly > 85)" },
+        "matchEngine": { "type": "string", "maxLength": 60 },
+        "matchReason": { "type": "string", "maxLength": 600 },
+        "breakdown": { "type": "object" },
+        "lostSummary": { "type": "object" },
+        "foundSummary": { "type": "object" },
+        "emailStatus": { "type": "object" },
+        "status": { "type": "string", "pattern": "^(active|resolved|dismissed)$" },
+        "dismissedBy": { "type": "string", "maxLength": 128 },
+        "ownerConfirmed": { "type": "boolean" },
+        "finderConfirmed": { "type": "boolean" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["lostReportId", "foundReportId", "lostOwnerId", "finderId", "participantIds", "score", "matchReason", "status", "createdAt", "updatedAt"]
+    },
+    "MatchMessage": {
+      "title": "Private Handoff Message",
+      "description": "Direct message between the matched owner and finder inside a specific match.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "maxLength": 128 },
+        "senderName": { "type": "string", "maxLength": 120 },
+        "senderRole": { "type": "string", "pattern": "^(owner|finder)$" },
+        "text": { "type": "string", "maxLength": 1000 },
+        "participantIds": { "type": "array" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["senderId", "senderName", "senderRole", "text", "participantIds", "createdAt"]
+    },
+    "Notification": {
+      "title": "Private Role-Based Match Notification",
+      "description": "In-app alert visible strictly to its recipient student.",
+      "type": "object",
+      "properties": {
+        "recipientId": { "type": "string", "maxLength": 128 },
+        "matchId": { "type": "string", "maxLength": 128 },
+        "role": { "type": "string", "pattern": "^(owner|finder)$" },
+        "title": { "type": "string", "maxLength": 160 },
+        "body": { "type": "string", "maxLength": 600 },
+        "score": { "type": "number" },
+        "read": { "type": "boolean" },
+        "emailStatus": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["recipientId", "matchId", "role", "title", "body", "score", "read", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "Private student profile documents keyed by Auth UID."
+    },
+    "/reports/{reportId}": {
+      "schema": "Report",
+      "description": "Private lost/found reports readable only by ownerId; written server-side."
+    },
+    "/matches/{matchId}": {
+      "schema": "Match",
+      "description": "Server-generated matches (>85%) readable only by lostOwnerId or finderId."
+    },
+    "/matches/{matchId}/messages/{messageId}": {
+      "schema": "MatchMessage",
+      "description": "Private handoff chat messages readable only by matched participants."
+    },
+    "/notifications/{notificationId}": {
+      "schema": "Notification",
+      "description": "Role-based match notifications readable only by recipientId."
+    }
+  }
+}

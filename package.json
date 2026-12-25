@@ -1,0 +1,26 @@
+{
+  "name": "vit-pune-lost-found",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Privacy-first Lost & Found full-stack website for VIT Pune students with AI matching (>85%) and role-based email alerts.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "start": "node server.js",
+    "check": "node --check server.js && node --check lib/validation.js && node --check lib/aiMatcher.js && node --check lib/mailer.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "firebase": "^11.10.0",
+    "firebase-admin": "^13.4.0",
+    "lucide-react": "^0.511.0",
+    "nodemailer": "^6.10.1",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.5.2",
+    "vite": "^6.3.5"
+  }
+}
