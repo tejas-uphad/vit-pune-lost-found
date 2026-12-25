@@ -369,6 +369,66 @@ app.delete('/api/reports/:reportId', requireVitStudent, async (req, res) => {
   }
 });
 
+// GET /api/matches — Fetch only caller's non-dismissed matches strictly above 85%
+app.get('/api/matches', requireVitStudent, async (req, res) => {
+  try {
+    const uid = req.student.uid;
+    const [lostSnap, foundSnap] = await Promise.all([
+      db.collection('matches').where('lostOwnerId', '==', uid).get(),
+      db.collection('matches').where('finderId', '==', uid).get(),
+    ]);
+
+    const merged = new Map();
+    for (const doc of [...lostSnap.docs, ...foundSnap.docs]) {
+      const data = doc.data();
+      if (!meetsMatchThreshold(data.score)) continue;
+      if (data.status !== 'active' && data.status !== 'resolved') continue;
+      if (data.lostOwnerId !== uid && data.finderId !== uid) continue;
+      merged.set(doc.id, { id: doc.id, ...data });
+    }
+
+    const matches = Array.from(merged.values()).sort((a, b) =>
+      (b.createdAt || '').localeCompare(a.createdAt || '')
+    );
+    return res.json({ ok: true, matches });
+  } catch (err) {
+    console.error('Error fetching matches:', err);
+    return res.status(500).json({ error: 'Could not load matched cases.' });
+  }
+});
+
+// GET /api/matches/:matchId/messages — Fetch private messages strictly for the matched pair (>85%)
+app.get('/api/matches/:matchId/messages', requireVitStudent, async (req, res) => {
+  try {
+    const { matchId } = req.params;
+    const matchRef = db.collection('matches').doc(matchId);
+    const matchSnap = await matchRef.get();
+    if (!matchSnap.exists) {
+      return res.status(404).json({ error: 'Match not found.' });
+    }
+    const match = matchSnap.data();
+    const isOwner = match.lostOwnerId === req.student.uid;
+    const isFinder = match.finderId === req.student.uid;
+    if (!isOwner && !isFinder) {
+      return res.status(403).json({ error: 'Forbidden: Only the matched owner and finder can view these messages.' });
+    }
+    if (!meetsMatchThreshold(match.score)) {
+      return res.status(403).json({ error: 'Match does not meet the strict >85% verification threshold.' });
+    }
+    if (match.status !== 'active' && match.status !== 'resolved') {
+      return res.status(403).json({ error: 'This match is not accessible.' });
+    }
+    const snap = await matchRef.collection('messages').get();
+    const messages = snap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''));
+    return res.json({ ok: true, messages });
+  } catch (err) {
+    console.error('Error fetching match messages:', err);
+    return res.status(500).json({ error: 'Could not load messages.' });
+  }
+});
+
 // POST /api/matches/:matchId/messages — Private handoff message strictly between owner and finder
 app.post('/api/matches/:matchId/messages', requireVitStudent, async (req, res) => {
   try {
@@ -392,8 +452,8 @@ app.post('/api/matches/:matchId/messages', requireVitStudent, async (req, res) =
     if (!meetsMatchThreshold(match.score)) {
       return res.status(403).json({ error: 'Match does not meet the strict >85% verification threshold.' });
     }
-    if (match.status === 'dismissed') {
-      return res.status(400).json({ error: 'This match has been dismissed.' });
+    if (match.status !== 'active' && match.status !== 'resolved') {
+      return res.status(400).json({ error: 'This match is no longer active for messaging.' });
     }
 
     const now = new Date().toISOString();

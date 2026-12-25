@@ -51,6 +51,16 @@ export async function deleteReport(reportId) {
   });
 }
 
+export async function fetchMatches() {
+  return apiRequest('/api/matches', { method: 'GET' });
+}
+
+export async function fetchMatchMessages(matchId) {
+  return apiRequest(`/api/matches/${encodeURIComponent(matchId)}/messages`, {
+    method: 'GET',
+  });
+}
+
 export async function sendMatchMessage(matchId, text) {
   return apiRequest(`/api/matches/${encodeURIComponent(matchId)}/messages`, {
     method: 'POST',

@@ -25,6 +25,7 @@ import {
   scanReportMatches,
   deleteReport,
   markNotificationRead,
+  fetchMatches,
 } from './api.js';
 import { isValidVitEmail, extractPrnFromEmail } from '../lib/validation.js';
 import LoginView from './components/LoginView.jsx';
@@ -149,6 +150,26 @@ export default function App() {
         setMatches(rows);
       };
 
+      const hydrateMatchesFromServer = async () => {
+        try {
+          const res = await fetchMatches();
+          if (Array.isArray(res.matches)) {
+            lostMatchesMap = new Map(
+              res.matches.filter((m) => m.lostOwnerId === fbUser.uid).map((m) => [m.id, m])
+            );
+            foundMatchesMap = new Map(
+              res.matches.filter((m) => m.finderId === fbUser.uid).map((m) => [m.id, m])
+            );
+            publishMatches();
+          }
+        } catch (err) {
+          console.error('Match fetch fallback error:', err.message);
+        }
+      };
+
+      // Immediately hydrate matches via authenticated server endpoint
+      hydrateMatchesFromServer();
+
       const lostMatchesQ = query(
         collection(db, 'matches'),
         where('lostOwnerId', '==', fbUser.uid),
@@ -161,7 +182,10 @@ export default function App() {
           lostMatchesMap = new Map(snap.docs.map((d) => [d.id, { id: d.id, ...d.data() }]));
           publishMatches();
         },
-        (err) => handleFirestoreError(err, 'list', 'matches')
+        (err) => {
+          handleFirestoreError(err, 'list', 'matches');
+          hydrateMatchesFromServer();
+        }
       );
 
       const foundMatchesQ = query(
@@ -176,7 +200,10 @@ export default function App() {
           foundMatchesMap = new Map(snap.docs.map((d) => [d.id, { id: d.id, ...d.data() }]));
           publishMatches();
         },
-        (err) => handleFirestoreError(err, 'list', 'matches')
+        (err) => {
+          handleFirestoreError(err, 'list', 'matches');
+          hydrateMatchesFromServer();
+        }
       );
 
       // 3. Only this student's private role-based notifications
@@ -264,11 +291,23 @@ export default function App() {
     setActiveTab('dashboard');
   }
 
+  async function refreshMatches() {
+    try {
+      const res = await fetchMatches();
+      if (Array.isArray(res.matches)) {
+        setMatches(res.matches);
+      }
+    } catch {
+      // Keep existing state on transient error
+    }
+  }
+
   async function handleScan(reportId) {
     setScanningId(reportId);
     try {
       const res = await scanReportMatches(reportId);
       if (res.matchesFound > 0) {
+        await refreshMatches();
         showToast(`Found ${res.matchesFound} new match${res.matchesFound > 1 ? 'es' : ''} above 85%! Both students were alerted.`, 'success');
       } else {
         showToast('Scan complete — no opposite report scored above 85% yet.', 'info');
@@ -293,6 +332,9 @@ export default function App() {
   async function handleOpenNotif(notif) {
     if (!notif.read) {
       markNotificationRead(notif.id).catch(() => {});
+    }
+    if (!matches.some((m) => m.id === notif.matchId)) {
+      await refreshMatches();
     }
     setSelectedMatchId(notif.matchId);
     setActiveTab('dashboard');
@@ -712,8 +754,9 @@ export default function App() {
         {activeTab === 'lost' && (
           <ReportForm
             type="lost"
-            onSubmitted={(res) => {
+            onSubmitted={async (res) => {
               if (res.matchesFound > 0) {
+                await refreshMatches();
                 setSelectedMatchId(res.matches[0].id);
                 setActiveTab('dashboard');
               }
@@ -724,8 +767,9 @@ export default function App() {
         {activeTab === 'found' && (
           <ReportForm
             type="found"
-            onSubmitted={(res) => {
+            onSubmitted={async (res) => {
               if (res.matchesFound > 0) {
+                await refreshMatches();
                 setSelectedMatchId(res.matches[0].id);
                 setActiveTab('dashboard');
               }

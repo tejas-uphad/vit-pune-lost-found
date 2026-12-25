@@ -8,7 +8,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { db, handleFirestoreError } from '../firebase.js';
-import { sendMatchMessage } from '../api.js';
+import { fetchMatchMessages, sendMatchMessage } from '../api.js';
 
 const OWNER_QUICK_REPLIES = [
   'Hi! I can describe the secret identifying detail to confirm ownership.',
@@ -50,9 +50,34 @@ export default function PrivateChatBox({ match, currentUser, tall = false, onMes
   const bottomRef = useRef(null);
   const inputRef = useRef(null);
 
+  const loadFromServer = async () => {
+    try {
+      const res = await fetchMatchMessages(match.id);
+      if (Array.isArray(res.messages)) {
+        setMessages(res.messages);
+        setError('');
+        if (onMessageCount) onMessageCount(match.id, res.messages.length);
+      }
+    } catch (err) {
+      if (err?.message?.includes('dismissed')) {
+        setError('This private chat is no longer accessible.');
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
+    if (match.status !== 'active' && match.status !== 'resolved') {
+      setMessages([]);
+      setLoading(false);
+      setError('This private chat is no longer accessible.');
+      return undefined;
+    }
     setLoading(true);
     setError('');
+    loadFromServer();
+
     const q = query(
       collection(db, 'matches', match.id, 'messages'),
       where('participantIds', 'array-contains', currentUser.uid)
@@ -68,14 +93,8 @@ export default function PrivateChatBox({ match, currentUser, tall = false, onMes
         if (onMessageCount) onMessageCount(match.id, list.length);
       },
       (err) => {
-        setLoading(false);
-        // Transient permission-denied can happen right after match dismissal before unmount
-        if (err?.code === 'permission-denied') {
-          setError('This private chat is no longer accessible.');
-          return;
-        }
         handleFirestoreError(err, 'list', `matches/${match.id}/messages`);
-        setError('Unable to load messages right now.');
+        loadFromServer();
       }
     );
     return () => unsub();
@@ -92,7 +111,14 @@ export default function PrivateChatBox({ match, currentUser, tall = false, onMes
     setSending(true);
     setError('');
     try {
-      await sendMatchMessage(match.id, text);
+      const res = await sendMatchMessage(match.id, text);
+      if (res.message) {
+        setMessages((prev) =>
+          prev.some((m) => m.id === res.message.id)
+            ? prev
+            : [...prev, res.message]
+        );
+      }
       setMsgText('');
       inputRef.current?.focus();
     } catch (err) {
