@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import {
   ShieldCheck,
   Bell,
+  BellRing,
   LogOut,
   Search,
   PackageCheck,
@@ -18,6 +19,8 @@ import {
   EyeOff,
   Mail,
   MessageSquare,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { auth, db, googleProvider, handleFirestoreError } from './firebase.js';
 import {
@@ -27,6 +30,13 @@ import {
   markNotificationRead,
   fetchMatches,
 } from './api.js';
+import {
+  registerServiceWorker,
+  getNotificationPermission,
+  requestDeviceNotificationPermission,
+  playNotificationChime,
+  showDeviceNotification,
+} from './deviceNotify.js';
 import { isValidVitEmail, extractPrnFromEmail } from '../lib/validation.js';
 import LoginView from './components/LoginView.jsx';
 import ReportForm from './components/ReportForm.jsx';
@@ -57,6 +67,34 @@ export default function App() {
   const [activeChatMatchId, setActiveChatMatchId] = useState(null);
   const [scanningId, setScanningId] = useState(null);
   const [toast, setToast] = useState(null);
+
+  const [deviceAlertPerm, setDeviceAlertPerm] = useState(() => getNotificationPermission());
+  const [soundEnabled, setSoundEnabled] = useState(() => {
+    try {
+      return localStorage.getItem('vitfind_sound') !== 'off';
+    } catch {
+      return true;
+    }
+  });
+  const [unreadMessagesByMatch, setUnreadMessagesByMatch] = useState({});
+
+  const activeViewRef = useRef({ activeTab: 'dashboard', activeChatMatchId: null, selectedMatchId: null });
+  const soundEnabledRef = useRef(soundEnabled);
+  const seenNotifIdsRef = useRef(null);
+  const seenMsgIdsByMatchRef = useRef(new Map());
+
+  useEffect(() => {
+    activeViewRef.current = { activeTab, activeChatMatchId, selectedMatchId };
+  }, [activeTab, activeChatMatchId, selectedMatchId]);
+
+  useEffect(() => {
+    soundEnabledRef.current = soundEnabled;
+    try {
+      localStorage.setItem('vitfind_sound', soundEnabled ? 'on' : 'off');
+    } catch {
+      // Ignore storage errors
+    }
+  }, [soundEnabled]);
 
   // Redirect 127.0.0.1 to localhost so Firebase Google Auth works cleanly
   useEffect(() => {
@@ -217,6 +255,32 @@ export default function App() {
           const rows = snap.docs
             .map((d) => ({ id: d.id, ...d.data() }))
             .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+          if (seenNotifIdsRef.current === null) {
+            seenNotifIdsRef.current = new Set(rows.map((r) => r.id));
+          } else {
+            for (const row of rows) {
+              if (!seenNotifIdsRef.current.has(row.id)) {
+                seenNotifIdsRef.current.add(row.id);
+                if (!row.read) {
+                  if (soundEnabledRef.current) playNotificationChime();
+                  showDeviceNotification({
+                    title: 'VIT Find — New >85% Match!',
+                    body: row.title,
+                    tag: `match-${row.matchId}`,
+                    matchId: row.matchId,
+                    target: 'match',
+                    onClickFallback: ({ matchId }) => {
+                      if (matchId) {
+                        setSelectedMatchId(matchId);
+                        setActiveTab('dashboard');
+                      }
+                    },
+                  });
+                  setToast({ message: `New match: ${row.title}`, type: 'success', matchId: row.matchId, target: 'match' });
+                }
+              }
+            }
+          }
           setNotifications(rows);
         },
         (err) => handleFirestoreError(err, 'list', 'notifications')
@@ -224,26 +288,192 @@ export default function App() {
     });
 
     return () => {
+      seenNotifIdsRef.current = null;
+      seenMsgIdsByMatchRef.current.clear();
+      setUnreadMessagesByMatch({});
       cleanupData();
       unsubAuth();
     };
   }, []);
 
-  // Support deep link from email (#match-<id>)
+  // Register Service Worker & handle clicks on native device pop-ups
+  useEffect(() => {
+    registerServiceWorker();
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return undefined;
+    const onSwMessage = (event) => {
+      const data = event?.data;
+      if (data?.type !== 'VIT_FIND_NOTIFICATION_CLICK') return;
+      if (data.matchId) {
+        if (data.target === 'match') {
+          setSelectedMatchId(data.matchId);
+          setActiveTab('dashboard');
+        } else {
+          setActiveChatMatchId(data.matchId);
+          setActiveTab('messages');
+          setUnreadMessagesByMatch((prev) => {
+            if (!prev[data.matchId]) return prev;
+            const next = { ...prev };
+            delete next[data.matchId];
+            return next;
+          });
+        }
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', onSwMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onSwMessage);
+  }, []);
+
+  // Global real-time message watcher across ALL active/resolved matches for WhatsApp-style device alerts
+  useEffect(() => {
+    if (!user || matches.length === 0) return undefined;
+    const unsubs = [];
+
+    for (const m of matches) {
+      if (m.status !== 'active' && m.status !== 'resolved') continue;
+      const q = query(
+        collection(db, 'matches', m.id, 'messages'),
+        where('participantIds', 'array-contains', user.uid)
+      );
+      const unsub = onSnapshot(
+        q,
+        (snap) => {
+          const seenMap = seenMsgIdsByMatchRef.current;
+          if (!seenMap.has(m.id)) {
+            seenMap.set(m.id, new Set(snap.docs.map((d) => d.id)));
+            return;
+          }
+          const seenSet = seenMap.get(m.id);
+          for (const change of snap.docChanges()) {
+            if (change.type !== 'added') continue;
+            const msgId = change.doc.id;
+            if (seenSet.has(msgId)) continue;
+            seenSet.add(msgId);
+            const msg = change.doc.data();
+            // Never alert for messages sent by myself
+            if (msg.senderId === user.uid) continue;
+
+            const view = activeViewRef.current;
+            const isViewingThisChat =
+              !document.hidden &&
+              ((view.activeTab === 'messages' && view.activeChatMatchId === m.id) ||
+                view.selectedMatchId === m.id);
+
+            if (!isViewingThisChat) {
+              setUnreadMessagesByMatch((prev) => ({
+                ...prev,
+                [m.id]: (prev[m.id] || 0) + 1,
+              }));
+              if (soundEnabledRef.current) playNotificationChime();
+              const isOwner = m.lostOwnerId === user.uid;
+              const itemTitle = isOwner ? m.lostSummary?.title : m.foundSummary?.title;
+              const preview = (msg.text || '').slice(0, 110);
+              showDeviceNotification({
+                title: `${msg.senderName || 'Matched Student'} (${itemTitle || 'VIT Find'})`,
+                body: preview,
+                tag: `chat-${m.id}`,
+                matchId: m.id,
+                target: 'chat',
+                onClickFallback: ({ matchId }) => {
+                  if (matchId) {
+                    setActiveChatMatchId(matchId);
+                    setActiveTab('messages');
+                    setUnreadMessagesByMatch((prev) => {
+                      const next = { ...prev };
+                      delete next[matchId];
+                      return next;
+                    });
+                  }
+                },
+              });
+              setToast({
+                message: `New message from ${msg.senderName || 'matched student'}: "${preview}"`,
+                type: 'info',
+                matchId: m.id,
+                target: 'chat',
+              });
+            }
+          }
+        },
+        () => {
+          // Listener failures are handled gracefully inside PrivateChatBox via server fallback
+        }
+      );
+      unsubs.push(unsub);
+    }
+
+    return () => {
+      for (const u of unsubs) u();
+    };
+  }, [user, matches]);
+
+  // Support deep link from email or device notification (#match-<id> or #chat-<id>)
   useEffect(() => {
     const hash = window.location.hash || '';
-    if (hash.startsWith('#match-') && matches.length > 0) {
+    if (matches.length === 0) return;
+    if (hash.startsWith('#match-')) {
       const targetId = hash.slice(7);
       if (matches.some((m) => m.id === targetId)) {
         setSelectedMatchId(targetId);
+      }
+    } else if (hash.startsWith('#chat-')) {
+      const targetId = hash.slice(6);
+      if (matches.some((m) => m.id === targetId)) {
+        setActiveChatMatchId(targetId);
+        setActiveTab('messages');
+        setUnreadMessagesByMatch((prev) => {
+          if (!prev[targetId]) return prev;
+          const next = { ...prev };
+          delete next[targetId];
+          return next;
+        });
       }
     }
   }, [matches]);
 
   function showToast(message, type = 'info') {
     setToast({ message, type });
-    setTimeout(() => setToast(null), 4200);
+    setTimeout(() => setToast(null), 4800);
   }
+
+  async function handleEnableDeviceAlerts() {
+    const perm = await requestDeviceNotificationPermission();
+    setDeviceAlertPerm(perm);
+    if (perm === 'granted') {
+      if (soundEnabledRef.current) playNotificationChime();
+      await showDeviceNotification({
+        title: 'VIT Find — Device Alerts Enabled!',
+        body: 'You will get instant pop-ups here whenever a matched student messages you.',
+        tag: 'vit-find-welcome',
+      });
+      showToast('Device pop-up alerts enabled!', 'success');
+    } else if (perm === 'denied') {
+      showToast('Notifications were blocked in browser settings.', 'error');
+    }
+  }
+
+  async function handleTestDeviceAlert() {
+    if (soundEnabledRef.current) playNotificationChime();
+    const ok = await showDeviceNotification({
+      title: 'VIT Find — Test Device Alert',
+      body: 'WhatsApp-style pop-up notifications are working on this device!',
+      tag: 'vit-find-test',
+      matchId: activeChatMatchId || matches[0]?.id || null,
+      target: 'chat',
+    });
+    if (!ok) {
+      showToast('Please enable notification permission in your browser first.', 'error');
+    }
+  }
+
+  const handleActiveChatChange = useCallback((matchId) => {
+    setActiveChatMatchId(matchId);
+    setUnreadMessagesByMatch((prev) => {
+      if (!prev[matchId]) return prev;
+      const next = { ...prev };
+      delete next[matchId];
+      return next;
+    });
+  }, []);
 
   async function handleSignIn() {
     setSigningIn(true);
@@ -345,6 +575,19 @@ export default function App() {
     [notifications]
   );
 
+  const totalUnreadMessages = useMemo(
+    () => Object.values(unreadMessagesByMatch).reduce((sum, n) => sum + n, 0),
+    [unreadMessagesByMatch]
+  );
+
+  useEffect(() => {
+    const total = unreadCount + totalUnreadMessages;
+    document.title =
+      total > 0
+        ? `(${total}) VIT Find — New Alert`
+        : 'VIT Find — Private Campus Lost & Found | VIT Pune';
+  }, [unreadCount, totalUnreadMessages]);
+
   const activeReportsCount = useMemo(
     () => reports.filter((r) => r.status !== 'resolved').length,
     [reports]
@@ -421,6 +664,34 @@ export default function App() {
               </div>
             </div>
 
+            {deviceAlertPerm !== 'unsupported' && (
+              <button
+                type="button"
+                className={`icon-btn ${deviceAlertPerm === 'granted' ? 'icon-btn-active' : ''}`}
+                onClick={deviceAlertPerm === 'granted' ? handleTestDeviceAlert : handleEnableDeviceAlerts}
+                title={
+                  deviceAlertPerm === 'granted'
+                    ? 'Device pop-up alerts ON (click to test)'
+                    : deviceAlertPerm === 'denied'
+                      ? 'Device alerts blocked in browser settings'
+                      : 'Enable device pop-up notifications'
+                }
+                aria-label="Device pop-up notifications"
+              >
+                <BellRing size={18} />
+              </button>
+            )}
+
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => setSoundEnabled((prev) => !prev)}
+              title={soundEnabled ? 'Mute notification sound' : 'Unmute notification sound'}
+              aria-label={soundEnabled ? 'Mute notification sound' : 'Unmute notification sound'}
+            >
+              {soundEnabled ? <Volume2 size={18} /> : <VolumeX size={18} />}
+            </button>
+
             <button
               type="button"
               className="icon-btn"
@@ -471,8 +742,29 @@ export default function App() {
         )}
 
         {toast && (
-          <div className={`alert ${toast.type === 'error' ? 'alert-error' : toast.type === 'success' ? 'alert-success' : 'alert-info'}`}>
-            <div>{toast.message}</div>
+          <div
+            className={`alert ${toast.type === 'error' ? 'alert-error' : toast.type === 'success' ? 'alert-success' : 'alert-info'} ${toast.matchId ? 'toast-clickable' : ''}`}
+            onClick={() => {
+              if (!toast.matchId) return;
+              if (toast.target === 'match') {
+                setSelectedMatchId(toast.matchId);
+                setActiveTab('dashboard');
+              } else {
+                setActiveChatMatchId(toast.matchId);
+                setActiveTab('messages');
+                handleActiveChatChange(toast.matchId);
+              }
+              setToast(null);
+            }}
+          >
+            <div>
+              {toast.message}
+              {toast.matchId && (
+                <strong style={{ marginLeft: 8, textDecoration: 'underline' }}>
+                  Open
+                </strong>
+              )}
+            </div>
           </div>
         )}
 
@@ -544,7 +836,14 @@ export default function App() {
             className={`tab-btn ${activeTab === 'messages' ? 'active' : ''}`}
             onClick={() => setActiveTab('messages')}
           >
-            <MessageSquare size={16} /> Messages {matches.length > 0 ? `(${matches.length})` : ''}
+            <MessageSquare size={16} /> Messages{' '}
+            {totalUnreadMessages > 0 ? (
+              <span className="tab-unread-badge">{totalUnreadMessages}</span>
+            ) : matches.length > 0 ? (
+              `(${matches.length})`
+            ) : (
+              ''
+            )}
           </button>
           <button
             type="button"
@@ -560,6 +859,11 @@ export default function App() {
             matches={matches}
             currentUser={user}
             initialMatchId={activeChatMatchId}
+            unreadCounts={unreadMessagesByMatch}
+            onActiveMatchChange={handleActiveChatChange}
+            deviceAlertPerm={deviceAlertPerm}
+            onEnableDeviceAlerts={handleEnableDeviceAlerts}
+            onTestDeviceAlert={handleTestDeviceAlert}
             onOpenMatchDetails={(matchId) => setSelectedMatchId(matchId)}
           />
         )}

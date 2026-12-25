@@ -1,0 +1,17 @@
+{
+  "name": "VIT Find — VIT Pune Lost & Found",
+  "short_name": "VIT Find",
+  "description": "Private campus Lost & Found portal for VIT Pune students with >85% AI matching and private chat.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#1e3a8a",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

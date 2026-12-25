@@ -8,10 +8,21 @@ import {
   Sparkles,
   Copy,
   Check,
+  BellRing,
 } from 'lucide-react';
 import PrivateChatBox from './PrivateChatBox.jsx';
 
-export default function MessagesView({ matches, currentUser, onOpenMatchDetails, initialMatchId = null }) {
+export default function MessagesView({
+  matches,
+  currentUser,
+  onOpenMatchDetails,
+  initialMatchId = null,
+  unreadCounts = {},
+  onActiveMatchChange = null,
+  deviceAlertPerm = 'default',
+  onEnableDeviceAlerts = null,
+  onTestDeviceAlert = null,
+}) {
   const [activeMatchId, setActiveMatchId] = useState(
     initialMatchId || matches[0]?.id || null
   );
@@ -34,6 +45,12 @@ export default function MessagesView({ matches, currentUser, onOpenMatchDetails,
       setMobileShowChat(true);
     }
   }, [initialMatchId, matches]);
+
+  useEffect(() => {
+    if (onActiveMatchChange && activeMatchId) {
+      onActiveMatchChange(activeMatchId);
+    }
+  }, [activeMatchId, onActiveMatchChange]);
 
   if (matches.length === 0) {
     return (
@@ -78,6 +95,41 @@ export default function MessagesView({ matches, currentUser, onOpenMatchDetails,
         </span>
       </div>
 
+      {deviceAlertPerm !== 'unsupported' && deviceAlertPerm !== 'granted' && (
+        <div className="device-alert-bar">
+          <div className="device-alert-bar-left">
+            <BellRing size={18} color="#1e3a8a" style={{ flexShrink: 0 }} />
+            <div>
+              <strong>Get WhatsApp-style pop-up alerts on your device</strong>
+              <span>
+                {deviceAlertPerm === 'denied'
+                  ? 'Notifications are blocked in browser settings—allow them for this site to receive pop-ups when you get a message.'
+                  : 'Get instant device notifications and a sound chime whenever your matched partner sends a message (even if this tab is minimized).'}
+              </span>
+            </div>
+          </div>
+          {deviceAlertPerm === 'default' && onEnableDeviceAlerts && (
+            <button type="button" className="btn btn-primary btn-sm" onClick={onEnableDeviceAlerts}>
+              <BellRing size={14} /> Turn On Device Alerts
+            </button>
+          )}
+        </div>
+      )}
+
+      {deviceAlertPerm === 'granted' && onTestDeviceAlert && (
+        <div className="device-alert-bar device-alert-bar-on">
+          <div className="device-alert-bar-left">
+            <BellRing size={16} color="#059669" style={{ flexShrink: 0 }} />
+            <span>
+              <strong>Device pop-up alerts are ON</strong> — you&apos;ll be notified here and on your device while the browser stays open.
+            </span>
+          </div>
+          <button type="button" className="btn btn-outline btn-sm" onClick={onTestDeviceAlert}>
+            Send Test Pop-Up
+          </button>
+        </div>
+      )}
+
       <div className={`messages-layout ${mobileShowChat ? 'mobile-chat-open' : ''}`}>
         {/* Left pane: Matched conversations */}
         <aside className="conv-list" aria-label="Matched conversations">
@@ -91,6 +143,7 @@ export default function MessagesView({ matches, currentUser, onOpenMatchDetails,
               const name = ownerSide ? m.finderName : m.lostOwnerName;
               const title = ownerSide ? m.lostSummary?.title : m.foundSummary?.title;
               const isSelected = m.id === activeMatch.id;
+              const unread = unreadCounts[m.id] || 0;
               return (
                 <button
                   key={m.id}
@@ -100,7 +153,10 @@ export default function MessagesView({ matches, currentUser, onOpenMatchDetails,
                 >
                   <div className="conv-item-top">
                     <span className="conv-item-title">{title}</span>
-                    <span className="conv-score">{m.score}%</span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                      {unread > 0 && <span className="conv-unread-badge">{unread}</span>}
+                      <span className="conv-score">{m.score}%</span>
+                    </div>
                   </div>
                   <div className="conv-item-sub">
                     {ownerSide ? 'Finder' : 'Owner'}: {name}
