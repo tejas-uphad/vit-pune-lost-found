@@ -21,7 +21,6 @@ const BREAKDOWN_LABELS = {
   description: 'Description',
   uniqueDetail: 'Private Identifying Detail',
   location: 'Campus Zone',
-  timeline: 'Date Timeline',
 };
 
 export default function MatchDetailModal({ match, currentUser, onClose }) {

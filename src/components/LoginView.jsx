@@ -55,7 +55,7 @@ export default function LoginView({ onSignIn, signingIn, errorMessage, showOpenE
               <div className="step-num">2</div>
               <div>
                 <h3>AI matches strictly above 85%</h3>
-                <p>Reports are compared across category, brand, color, hidden marks, campus spot, and timeline to block fake claims.</p>
+                <p>Reports are compared across category, brand, color, hidden marks, and campus spot to block fake claims.</p>
               </div>
             </div>
             <div className="step-card">
