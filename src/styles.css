@@ -1759,5 +1759,159 @@ button {
   justify-content: center;
 }
 
+/* Labeled Header Pop-Up Alert Pill */
+.alert-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--brand-border);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 0.82rem;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.alert-pill-btn:hover {
+  background: #dbeafe;
+}
+
+.alert-pill-btn.on {
+  background: var(--emerald-soft);
+  border-color: var(--emerald-border);
+  color: var(--emerald-dark);
+}
+
+.alert-pill-btn.blocked {
+  background: var(--rose-soft);
+  border-color: var(--rose-border);
+  color: var(--rose);
+}
+
+/* Floating WhatsApp-Style Corner Pop-Up Notification */
+.floating-popup {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 160;
+  width: min(370px, calc(100vw - 32px));
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: #0f172a;
+  color: #f8fafc;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  box-shadow: 0 18px 40px rgba(2, 6, 23, 0.35);
+  animation: popupSlideIn 0.22s ease-out;
+}
+
+.floating-popup.popup-success {
+  border-left: 4px solid #10b981;
+}
+
+.floating-popup.popup-info {
+  border-left: 4px solid #3b82f6;
+}
+
+.floating-popup.popup-error {
+  border-left: 4px solid #f43f5e;
+}
+
+.floating-popup-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.12);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: #6ee7b7;
+}
+
+.floating-popup-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.floating-popup-title {
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #93c5fd;
+  margin-bottom: 3px;
+}
+
+.floating-popup-text {
+  font-size: 0.88rem;
+  line-height: 1.4;
+  color: #f8fafc;
+  word-break: break-word;
+}
+
+.floating-popup-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.floating-popup-open {
+  padding: 4px 10px;
+  border-radius: 7px;
+  border: none;
+  background: #2563eb;
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.floating-popup-open:hover {
+  background: #1d4ed8;
+}
+
+.floating-popup-close {
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  padding: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.floating-popup-close:hover {
+  color: #ffffff;
+}
+
+@keyframes popupSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (max-width: 640px) {
+  .alert-pill-label {
+    display: none;
+  }
+  .floating-popup {
+    right: 14px;
+    bottom: 14px;
+  }
+}
+
+
 
 

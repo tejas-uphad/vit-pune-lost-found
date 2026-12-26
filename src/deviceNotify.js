@@ -97,7 +97,7 @@ export async function showDeviceNotification({
     const reg =
       swRegistration ||
       (navigator.serviceWorker ? await navigator.serviceWorker.getRegistration('/sw.js') : null);
-    if (reg && typeof reg.showNotification === 'function') {
+    if (reg && reg.active && typeof reg.showNotification === 'function') {
       await reg.showNotification(title, options);
       return true;
     }

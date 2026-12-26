@@ -21,6 +21,7 @@ import {
   MessageSquare,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import { auth, db, googleProvider, handleFirestoreError } from './firebase.js';
 import {
@@ -459,7 +460,9 @@ export default function App() {
       target: 'chat',
     });
     if (!ok) {
-      showToast('Please enable notification permission in your browser first.', 'error');
+      showToast('Please allow notifications in your browser settings first.', 'error');
+    } else {
+      showToast('Test pop-up sent! Native device alerts are working on this browser.', 'success');
     }
   }
 
@@ -665,18 +668,31 @@ export default function App() {
             {deviceAlertPerm !== 'unsupported' && (
               <button
                 type="button"
-                className={`icon-btn ${deviceAlertPerm === 'granted' ? 'icon-btn-active' : ''}`}
+                className={`alert-pill-btn ${
+                  deviceAlertPerm === 'granted'
+                    ? 'on'
+                    : deviceAlertPerm === 'denied'
+                      ? 'blocked'
+                      : ''
+                }`}
                 onClick={deviceAlertPerm === 'granted' ? handleTestDeviceAlert : handleEnableDeviceAlerts}
                 title={
                   deviceAlertPerm === 'granted'
-                    ? 'Device pop-up alerts ON (click to test)'
+                    ? 'Pop-up notifications ON — click to send a test pop-up'
                     : deviceAlertPerm === 'denied'
-                      ? 'Device alerts blocked in browser settings'
-                      : 'Enable device pop-up notifications'
+                      ? 'Notifications are blocked in your browser site settings'
+                      : 'Click to turn on device pop-up notifications'
                 }
                 aria-label="Device pop-up notifications"
               >
-                <BellRing size={18} />
+                <BellRing size={16} />
+                <span className="alert-pill-label">
+                  {deviceAlertPerm === 'granted'
+                    ? 'Pop-Ups ON'
+                    : deviceAlertPerm === 'denied'
+                      ? 'Pop-Ups Blocked'
+                      : 'Enable Pop-Ups'}
+                </span>
               </button>
             )}
 
@@ -730,30 +746,24 @@ export default function App() {
           <div className="threshold-pill">AI Match Gate: &gt; 85%</div>
         </div>
 
-        {toast && (
-          <div
-            className={`alert ${toast.type === 'error' ? 'alert-error' : toast.type === 'success' ? 'alert-success' : 'alert-info'} ${toast.matchId ? 'toast-clickable' : ''}`}
-            onClick={() => {
-              if (!toast.matchId) return;
-              if (toast.target === 'match') {
-                setSelectedMatchId(toast.matchId);
-                setActiveTab('dashboard');
-              } else {
-                setActiveChatMatchId(toast.matchId);
-                setActiveTab('messages');
-                handleActiveChatChange(toast.matchId);
-              }
-              setToast(null);
-            }}
-          >
-            <div>
-              {toast.message}
-              {toast.matchId && (
-                <strong style={{ marginLeft: 8, textDecoration: 'underline' }}>
-                  Open
-                </strong>
-              )}
+        {activeTab !== 'messages' && deviceAlertPerm !== 'unsupported' && deviceAlertPerm !== 'granted' && (
+          <div className="device-alert-bar">
+            <div className="device-alert-bar-left">
+              <BellRing size={20} color="#1e3a8a" style={{ flexShrink: 0 }} />
+              <div>
+                <strong>Turn on pop-up notifications on this device</strong>
+                <span>
+                  {deviceAlertPerm === 'denied'
+                    ? 'Pop-ups are currently blocked. Click the lock/site icon in your browser address bar → Notifications → Allow, then reload.'
+                    : 'Get instant WhatsApp-style pop-ups and a sound chime whenever you get a new >85% match or chat message—even if this tab is minimized.'}
+                </span>
+              </div>
             </div>
+            {deviceAlertPerm === 'default' && (
+              <button type="button" className="btn btn-primary btn-sm" onClick={handleEnableDeviceAlerts}>
+                <BellRing size={14} /> Enable Pop-Up Alerts
+              </button>
+            )}
           </div>
         )}
 
@@ -1144,6 +1154,57 @@ export default function App() {
             }
           }}
         />
+      )}
+
+      {toast && (
+        <div
+          className={`floating-popup popup-${toast.type || 'info'}`}
+          role="alert"
+          aria-live="assertive"
+        >
+          <div className="floating-popup-icon">
+            {toast.target === 'chat' ? <MessageSquare size={18} /> : <BellRing size={18} />}
+          </div>
+          <div className="floating-popup-body">
+            <div className="floating-popup-title">
+              {toast.target === 'chat'
+                ? 'New Private Message'
+                : toast.target === 'match'
+                  ? 'New >85% Match'
+                  : 'VIT Find Alert'}
+            </div>
+            <div className="floating-popup-text">{toast.message}</div>
+            {toast.matchId && (
+              <div className="floating-popup-actions">
+                <button
+                  type="button"
+                  className="floating-popup-open"
+                  onClick={() => {
+                    if (toast.target === 'match') {
+                      setSelectedMatchId(toast.matchId);
+                      setActiveTab('dashboard');
+                    } else {
+                      setActiveChatMatchId(toast.matchId);
+                      setActiveTab('messages');
+                      handleActiveChatChange(toast.matchId);
+                    }
+                    setToast(null);
+                  }}
+                >
+                  Open {toast.target === 'match' ? 'Match' : 'Chat'}
+                </button>
+              </div>
+            )}
+          </div>
+          <button
+            type="button"
+            className="floating-popup-close"
+            onClick={() => setToast(null)}
+            aria-label="Dismiss notification"
+          >
+            <X size={16} />
+          </button>
+        </div>
       )}
     </div>
   );
